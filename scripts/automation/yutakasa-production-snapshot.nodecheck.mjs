@@ -8,6 +8,7 @@ import test from "node:test";
 import {
   SnapshotError,
   aggregateSupportQueueMetrics,
+  aggregateChatMetrics,
   collectProductionAnomalies,
   collectProductionSnapshot,
   countOnlySummary,
@@ -968,4 +969,58 @@ test("dotenv parser rejects malformed quoted input without echoing its value", (
   assert.ok(caught instanceof SnapshotError);
   assert.equal(caught.code, "env_parse_failed");
   assert.ok(!String(caught).includes(secret));
+});
+
+
+test("empty title diagnostics distinguish a mixed group without suppressing the original duplicate count", () => {
+  const rows = [
+    { id: "named", user_email: "person@example.test", title: "Saved draft", created_at: iso(20) },
+    { id: "default", user_email: "person@example.test", title: "新しいチャット", created_at: iso(10) },
+  ];
+  const metrics = aggregateChatMetrics(rows, [], NOW_MS);
+  assert.equal(metrics.duplicateEmptyThreadExcessCreatedLast24h, 1);
+  assert.equal(metrics.defaultTitleEmptyThreadsAll, 1);
+  assert.equal(metrics.nonDefaultTitleEmptyThreadsAll, 1);
+  assert.equal(metrics.mixedTitleEmptyThreadGroupsAll, 1);
+  assert.equal(metrics.duplicateDefaultTitleEmptyThreadGroupsAll, 0);
+  assert.equal(metrics.duplicateDefaultTitleEmptyThreadExcessAll, 0);
+  assert.equal(metrics.duplicateDefaultTitleEmptyThreadExcessCreatedLast24h, 0);
+});
+
+test("empty title diagnostics count default duplicates by user and include the exact recent boundary", () => {
+  const rows = [
+    { id: "old-named", user_email: "a@example.test", title: "Draft", created_at: iso(4000) },
+    { id: "old-default", user_email: " A@example.test ", title: "新しいチャット", created_at: iso(3000) },
+    { id: "boundary-default", user_email: "a@example.test", title: " 新しいチャット ", created_at: iso(1440) },
+    { id: "recent-default", user_email: "a@example.test", title: "新しいチャット", created_at: iso(1) },
+    { id: "other-user", user_email: "b@example.test", title: "新しいチャット", created_at: iso(2) },
+    { id: "content", user_email: "b@example.test", title: "新しいチャット", created_at: iso(3) },
+  ];
+  const messages = [{ id: "m", thread_id: "content", role: "user", created_at: iso(1) }];
+  const metrics = aggregateChatMetrics(rows, messages, NOW_MS);
+  assert.equal(metrics.defaultTitleEmptyThreadsAll, 4);
+  assert.equal(metrics.nonDefaultTitleEmptyThreadsAll, 1);
+  assert.equal(metrics.mixedTitleEmptyThreadGroupsAll, 1);
+  assert.equal(metrics.duplicateDefaultTitleEmptyThreadGroupsAll, 1);
+  assert.equal(metrics.duplicateDefaultTitleEmptyThreadExcessAll, 2);
+  assert.equal(metrics.duplicateDefaultTitleEmptyThreadExcessCreatedLast24h, 2);
+  assert.equal(metrics.duplicateEmptyThreadExcessAll, 3);
+  assert.equal(metrics.duplicateEmptyThreadExcessCreatedLast24h, 2);
+  assert.deepEqual(aggregateChatMetrics([...rows].reverse(), messages, NOW_MS), metrics);
+});
+
+test("nondefault title diagnostics do not infer renamed drafts or combine distinct users", () => {
+  const rows = [
+    { id: "blank", user_email: "a@example.test", title: "", created_at: iso(1) },
+    { id: "null", user_email: "a@example.test", title: null, created_at: iso(2) },
+    { id: "default", user_email: "b@example.test", title: "新しいチャット", created_at: iso(3) },
+  ];
+  const metrics = aggregateChatMetrics(rows, [], NOW_MS);
+  assert.equal(metrics.defaultTitleEmptyThreadsAll, 1);
+  assert.equal(metrics.nonDefaultTitleEmptyThreadsAll, 2);
+  assert.equal(metrics.mixedTitleEmptyThreadGroupsAll, 0);
+  assert.equal(metrics.duplicateDefaultTitleEmptyThreadGroupsAll, 0);
+  assert.equal(metrics.duplicateDefaultTitleEmptyThreadExcessAll, 0);
+  assert.equal(metrics.duplicateDefaultTitleEmptyThreadExcessCreatedLast24h, 0);
+  assert.equal(metrics.duplicateEmptyThreadExcessAll, 1);
 });

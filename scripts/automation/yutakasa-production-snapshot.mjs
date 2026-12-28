@@ -589,6 +589,12 @@ export function aggregateChatMetrics(threadRows, messageRows, nowMs) {
   let duplicateEmptyThreadGroupsAll = 0;
   let duplicateEmptyThreadExcessAll = 0;
   let duplicateEmptyThreadExcessCreatedLast24h = 0;
+  // Add counts only. A nondefault title does not prove a rename or a failure,
+  // and these diagnostics must not weaken the existing all-empty alert.
+  let mixedTitleEmptyThreadGroupsAll = 0;
+  let duplicateDefaultTitleEmptyThreadGroupsAll = 0;
+  let duplicateDefaultTitleEmptyThreadExcessAll = 0;
+  let duplicateDefaultTitleEmptyThreadExcessCreatedLast24h = 0;
   for (const list of emptyByUser.values()) {
     list.sort(
       (left, right) => left.createdAtMs - right.createdAtMs || left.id.localeCompare(right.id),
@@ -598,7 +604,21 @@ export function aggregateChatMetrics(threadRows, messageRows, nowMs) {
     duplicateEmptyThreadExcessCreatedLast24h += list
       .slice(1)
       .filter((thread) => thread.createdAtMs >= recentCutoffMs).length;
+    const defaultTitleThreads = list.filter(
+      (thread) => thread.title.trim() === DEFAULT_CHAT_TITLE,
+    );
+    if (defaultTitleThreads.length > 0 && defaultTitleThreads.length < list.length) {
+      mixedTitleEmptyThreadGroupsAll += 1;
+    }
+    if (defaultTitleThreads.length > 1) duplicateDefaultTitleEmptyThreadGroupsAll += 1;
+    duplicateDefaultTitleEmptyThreadExcessAll += Math.max(0, defaultTitleThreads.length - 1);
+    duplicateDefaultTitleEmptyThreadExcessCreatedLast24h += defaultTitleThreads
+      .slice(1)
+      .filter((thread) => thread.createdAtMs >= recentCutoffMs).length;
   }
+  const defaultTitleEmptyThreadsAll = emptyThreads.filter(
+    (thread) => thread.title.trim() === DEFAULT_CHAT_TITLE,
+  ).length;
 
   const userLastOver20m = threads.filter(
     (thread) =>
@@ -639,6 +659,12 @@ export function aggregateChatMetrics(threadRows, messageRows, nowMs) {
     duplicateEmptyThreadGroupsAll,
     duplicateEmptyThreadExcessAll,
     duplicateEmptyThreadExcessCreatedLast24h,
+    defaultTitleEmptyThreadsAll,
+    nonDefaultTitleEmptyThreadsAll: emptyThreads.length - defaultTitleEmptyThreadsAll,
+    mixedTitleEmptyThreadGroupsAll,
+    duplicateDefaultTitleEmptyThreadGroupsAll,
+    duplicateDefaultTitleEmptyThreadExcessAll,
+    duplicateDefaultTitleEmptyThreadExcessCreatedLast24h,
     userLastOver20mAll: userLastOver20m.length,
     userLastOver20mLast24h: userLastOver20m.filter(
       (thread) => thread.lastMessage.createdAtMs >= recentCutoffMs,
